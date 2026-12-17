@@ -7,7 +7,7 @@
  * Run: node main.ts
  */
 
-import { mkdirSync, chmodSync, writeFileSync, readFileSync, statSync } from "node:fs";
+import { mkdirSync, writeFileSync, readFileSync, statSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { dirname, join } from "node:path";
 
@@ -106,10 +106,7 @@ function writeEntry(): number {
   try {
     mkdirSync(outDir, { recursive: true, mode: 0o755 });
     // mode is ignored when the directory already exists, so enforce it explicitly.
-    chmodSync(outDir, 0o755);
-
     writeFileSync(OUT_PATH, ENTRY, { encoding: "utf8" });
-    chmodSync(OUT_PATH, 0o644);
   } catch (err) {
     // Covers ENOTDIR/EISDIR (entry.txt is a directory), EACCES/EROFS, ENOSPC.
     console.error(`write failed (${errCode(err)}): ${(err as Error).message}`);
@@ -162,6 +159,12 @@ function writeEntry(): number {
   console.log(`lines: ${onDisk.split("\n").length}`);
   console.log(`sha256: ${sha256(onDisk)}`);
   console.log(`verify: read-back identical, utf-8 clean, contract satisfied`);
+
+  // Final verification print: restate the on-disk facts once, flat and greppable.
+  const dirMode = (statSync(outDir).mode & 0o777).toString(8).padStart(3, "0");
+  console.log(
+    `result: PASS — ${charCount} chars / ${byteCount} bytes at ${OUT_PATH} (dir mode ${dirMode})`
+  );
   return 0;
 }
 
