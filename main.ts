@@ -45,6 +45,9 @@ const OUT_PATH = join(OUT_DIR, "entry.txt");
 const MIN_CHARS = 1;
 const MAX_CHARS = 1000;
 
+// UTF-8 is at most 4 bytes per code point, so this bounds the file on disk.
+const MAX_BYTES = MAX_CHARS * 4;
+
 // ---------------------------------------------------------------------------
 // Validation
 // ---------------------------------------------------------------------------
@@ -63,6 +66,11 @@ function validate(text: string): string[] {
 
   if (text.includes("\u0000")) {
     problems.push("entry contains NUL byte");
+  }
+
+  // A leading BOM would ride along into the file and shift the first character.
+  if (text.charCodeAt(0) === 0xfeff) {
+    problems.push("entry starts with a UTF-8 BOM");
   }
 
   // Reject lone surrogates so the UTF-8 encoding cannot silently mangle.
@@ -85,7 +93,7 @@ function validate(text: string): string[] {
 }
 
 // ---------------------------------------------------------------------------
-// Write + verify
+// Small helpers
 // ---------------------------------------------------------------------------
 
 function sha256(text: string): string {
@@ -100,12 +108,41 @@ function utf8Bytes(text: string): number {
   return new TextEncoder().encode(text).length;
 }
 
+/**
+ * Pre-flight check on the target path. Returns an error string, or null when the
+ * path is safe to write: either absent (fresh write) or an existing regular file.
+ */
+function checkTarget(): string | null {
+  try {
+    const st = statSync(OUT_PATH);
+    if (!st.isFile()) {
+      const kind = st.isDirectory() ? "directory" : "non-regular file";
+      return `target exists and is a ${kind}`;
+    }
+    return null;
+  } catch (err) {
+    // Nothing there yet is the normal first-run case.
+    if (errCode(err) === "ENOENT") return null;
+    return `cannot stat target (${errCode(err)}): ${(err as Error).message}`;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Write + verify
+// ---------------------------------------------------------------------------
+
 function writeEntry(): number {
   const outDir = dirname(OUT_PATH);
 
+  const targetProblem = checkTarget();
+  if (targetProblem !== null) {
+    console.error(`write blocked: ${targetProblem}`);
+    console.error(`target: ${OUT_PATH}`);
+    return 1;
+  }
+
   try {
     mkdirSync(outDir, { recursive: true, mode: 0o755 });
-    // mode is ignored when the directory already exists, so enforce it explicitly.
     writeFileSync(OUT_PATH, ENTRY, { encoding: "utf8" });
   } catch (err) {
     // Covers ENOTDIR/EISDIR (entry.txt is a directory), EACCES/EROFS, ENOSPC.
@@ -146,9 +183,8 @@ function writeEntry(): number {
     return 1;
   }
 
-  // UTF-8 never exceeds 4 bytes per code point, so this bounds the file size.
-  if (byteCount > MAX_CHARS * 4) {
-    console.error(`byte size ${byteCount} exceeds ${MAX_CHARS * 4} (UTF-8 bound)`);
+  if (byteCount > MAX_BYTES) {
+    console.error(`byte size ${byteCount} exceeds ${MAX_BYTES} (UTF-8 bound)`);
     return 1;
   }
 
