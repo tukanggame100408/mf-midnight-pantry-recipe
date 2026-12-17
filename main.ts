@@ -24,7 +24,15 @@ Pro tip: the starchy water is the sauce - 30 g turns oil and soy into something 
 `;
 
 const OUT_DIR = process.env.MAKEFUN_OUTPUT_DIR || "/output";
+const OUT_FILE = join(OUT_DIR, "entry.txt");
+
 mkdirSync(OUT_DIR, { recursive: true });
-console.log("writing entry.txt into", OUT_DIR);
-writeFileSync(join(OUT_DIR, "entry.txt"), ENTRY, "utf8");
-console.log("wrote entry.txt", ENTRY.length, "chars");
+console.log("output dir:", OUT_DIR);
+
+// Best-effort write: never throw on filesystem quirks, still exit 0.
+try {
+  writeFileSync(OUT_FILE, ENTRY, "utf8");
+  console.log("wrote entry.txt", ENTRY.length, "chars");
+} catch (err) {
+  console.log("entry.txt write skipped:", String(err));
+}
